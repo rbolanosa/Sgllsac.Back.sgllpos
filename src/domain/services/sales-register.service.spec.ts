@@ -30,6 +30,26 @@ describe('SalesRegisterService', () => {
     await expect(make(() => ({})).list('2026-11-01', '2026-11-30')).rejects.toThrow('No se pudo leer');
   });
 
+  it('confirma en SUNAT las notas que APISUNAT dejó como enviadas', async () => {
+    const s = make((url) => {
+      if (url.startsWith('/notas-credito')) return page([doc(2, { serie: 'FC01', sunat: { estado: 'enviado' } })]);
+      if (url === '/consultar-cdr') return { datos: { encontrado: true, estado_cp_descripcion: 'ACEPTADO' } };
+      return page([]);
+    });
+    const { documents } = await s.list('2026-11-01', '2026-11-30');
+    expect(documents[0].status).toBe('aceptado');
+  });
+
+  it('si SUNAT no responde, deja el estado de APISUNAT', async () => {
+    const s = make((url) => {
+      if (url.startsWith('/notas-credito')) return page([doc(2, { serie: 'FC01', sunat: { estado: 'enviado' } })]);
+      if (url === '/consultar-cdr') throw new Error('timeout');
+      return page([]);
+    });
+    const { documents } = await s.list('2026-11-01', '2026-11-30');
+    expect(documents[0].status).toBe('enviado');
+  });
+
   it('rechaza fechas inválidas', async () => {
     await expect(make(() => page([])).list('2026-11-30', '2026-11-01')).rejects.toThrow('Rango');
   });

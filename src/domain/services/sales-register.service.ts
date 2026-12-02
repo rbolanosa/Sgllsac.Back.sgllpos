@@ -66,6 +66,7 @@ export class SalesRegisterService {
       const lists = await Promise.all(SOURCES.map(([type, path]) => this.fetchAll(type, path, from, to)));
       const documents = lists.flat();
       await this.fillAffectedDates(documents);
+      await this.confirmPending(documents);
       return { documents };
     } catch (e: any) {
       const d = e?.response?.data;
@@ -89,6 +90,26 @@ export class SalesRegisterService {
     }
     if (byId.size !== total) throw new Error('la lista cambió mientras se leía, inténtalo de nuevo');
     return [...byId.values()].map((d) => toRegisterDocument(type, d));
+  }
+
+  /**
+   * APISUNAT a veces deja en "enviado" un comprobante que SUNAT ya aceptó (pasó con la NC FC01-2).
+   * El registro debe cuadrar con SUNAT, así que esos se consultan en SUNAT. Si la consulta falla, queda como está.
+   */
+  private async confirmPending(documents: RegisterDocument[]) {
+    const final = ['aceptado', 'rechazado', 'anulado', 'anulacion_en_proceso'];
+    for (const d of documents) {
+      if (final.includes(d.status) || !d.serie.startsWith('F')) continue;
+      try {
+        const res: any = await this.facturacion.once('post', '/consultar-cdr', { tipo_documento: d.type, serie: d.serie, correlativo: d.number });
+        const r = res?.datos ?? res;
+        if (!r?.encontrado) continue;
+        const estado = String(r.estado_cp_descripcion || '').toLowerCase();
+        if (estado === 'aceptado' || estado === 'anulado') d.status = estado;
+      } catch {
+        // Sin respuesta de SUNAT: se mantiene el estado de APISUNAT
+      }
+    }
   }
 
   /** Fecha del comprobante que modifica cada nota: define si resta como base o como descuento */
