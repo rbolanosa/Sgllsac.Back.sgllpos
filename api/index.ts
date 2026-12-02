@@ -19,6 +19,43 @@ const CORS_HEADERS = {
   'Access-Control-Max-Age': '86400',
 };
 
+/**
+ * Corrección única (noviembre 2026): SUNAT aceptó la NC de S/ 1,796 como FC01-2,
+ * pero el sistema la guardó como FC01-3. La FC01-2 local (S/ 1,511) fue rechazada y
+ * nunca existió en SUNAT. Solo actúa si encuentra exactamente ese caso; después no hace nada.
+ */
+async function fixCreditNoteFc01_2(conn: mysql.Connection) {
+  await conn.beginTransaction();
+  try {
+    const [rows]: any = await conn.query(
+      `SELECT id FROM sales WHERE document_type = 'nota_credito'
+         AND invoice_number IN ('FC01-00000003', 'FC01-3') AND ROUND(total_amount, 2) = 1796.00 FOR UPDATE`,
+    );
+    if (rows.length !== 1) { await conn.rollback(); return; }
+    const [held]: any = await conn.query(
+      `SELECT id, sunat_status, ROUND(total_amount, 2) AS total FROM sales
+        WHERE invoice_number IN ('FC01-00000002', 'FC01-2') FOR UPDATE`,
+    );
+    if (held.some((h: any) => String(h.sunat_status).toUpperCase() !== 'RECHAZADO')) { await conn.rollback(); return; }
+    for (const h of held) {
+      await conn.query(`UPDATE sales SET invoice_number = ? WHERE id = ?`, [`FC01-00000002R${h.id}`, h.id]);
+    }
+    await conn.query(
+      `UPDATE sales SET invoice_number = 'FC01-00000002', dte_number = NULL, sunat_status = 'ACEPTADO' WHERE id = ?`,
+      [rows[0].id],
+    );
+    await conn.query(
+      `UPDATE establishment_series SET correlativo_actual = 3
+        WHERE UPPER(serie) = 'FC01' AND tipo = 'nota_credito' AND correlativo_actual <= 4`,
+    );
+    await conn.commit();
+    console.log(`[fixCreditNoteFc01_2] NC #${rows[0].id} renumerada a FC01-00000002`);
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  }
+}
+
 /** Ensure critical tables exist in production DB before the app handles requests */
 async function ensureProductionSchema() {
   try {
@@ -129,6 +166,11 @@ async function ensureProductionSchema() {
         await ensureQuotesSchema(conn);
       } catch (qErr: any) {
         console.warn('[ensureQuotesSchema] Warning:', qErr?.message);
+      }
+      try {
+        await fixCreditNoteFc01_2(conn);
+      } catch (ncErr: any) {
+        console.warn('[fixCreditNoteFc01_2] Warning:', ncErr?.message);
       }
     } finally {
       await conn.end();

@@ -1070,22 +1070,33 @@ export class SaleService {
         }
       }
 
-      // ── Correlativo LOCAL de NC es INMUTABLE ────────────────────────────────
-      // El invoiceNumber de la NC (FC01-00000001, BC01-00000001, etc.) no cambia.
-      // Si SUNAT devuelve un número diferente, se guarda en dteNumber.
+      // ── El número de la NC es el que asigna APISUNAT/SUNAT ──────────────────
+      // El payload solo manda la serie, así que el número oficial lo pone APISUNAT.
+      // Si no coincide con el local, se adopta el oficial: si no, el sistema muestra
+      // FC01-3 mientras SUNAT tiene FC01-2.
       let ncDteNumber: string | null = nc.dteNumber ?? null;
       let ncSunatAssigned: string | null = null;
-      if (datos?.numero_completo) {
-        ncSunatAssigned = String(datos.numero_completo);
-      } else if (datos?.serie && datos?.correlativo) {
-        ncSunatAssigned = `${datos.serie}-${String(datos.correlativo).padStart(8, '0')}`;
+      if (datos?.serie && datos?.correlativo) {
+        ncSunatAssigned = `${String(datos.serie).toUpperCase()}-${String(Number(datos.correlativo)).padStart(8, '0')}`;
+      } else if (datos?.numero_completo) {
+        const [s, c] = String(datos.numero_completo).split('-');
+        ncSunatAssigned = s && c ? `${s.toUpperCase()}-${String(Number(c)).padStart(8, '0')}` : null;
       }
       if (ncSunatAssigned && ncSunatAssigned !== nc.invoiceNumber) {
-        ncDteNumber = ncSunatAssigned;
-        this.logger.warn(
-          `NC SUNAT asignó número ${ncSunatAssigned} distinto al local ${nc.invoiceNumber}. ` +
-          `Se mantiene el local y se registra el SUNAT en dteNumber.`,
-        );
+        const holder = await this.saleRepo.findOne({ where: { invoiceNumber: ncSunatAssigned } });
+        if (holder && holder.id !== nc.id && String(holder.sunatStatus).toUpperCase() !== 'RECHAZADO') {
+          ncDteNumber = ncSunatAssigned;
+          this.logger.error(`NC ${nc.invoiceNumber}: SUNAT asignó ${ncSunatAssigned}, que ya usa la venta #${holder.id}. Revisar a mano.`);
+        } else {
+          // Un rechazado nunca llegó a SUNAT: libera el número
+          if (holder && holder.id !== nc.id) {
+            await this.saleRepo.update(holder.id, { invoiceNumber: `${ncSunatAssigned}R${holder.id}` });
+          }
+          this.logger.warn(`NC ${nc.invoiceNumber} renumerada a ${ncSunatAssigned}, el número que asignó SUNAT.`);
+          await this.saleRepo.update(nc.id, { invoiceNumber: ncSunatAssigned });
+          nc.invoiceNumber = ncSunatAssigned;
+          ncDteNumber = null;
+        }
       }
 
       await this.saleRepo.update(nc.id, {
