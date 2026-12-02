@@ -31,12 +31,12 @@ async function fixCreditNoteFc01_2(conn: mysql.Connection) {
       `SELECT id FROM sales WHERE document_type = 'nota_credito'
          AND invoice_number IN ('FC01-00000003', 'FC01-3') AND ROUND(total_amount, 2) = 1796.00 FOR UPDATE`,
     );
-    if (rows.length !== 1) { await conn.rollback(); return; }
+    if (rows.length !== 1) { console.log(`[fixCreditNoteFc01_2] sin cambios: ${rows.length} NC FC01-3 de 1796`); await conn.rollback(); return; }
     const [held]: any = await conn.query(
       `SELECT id, sunat_status, ROUND(total_amount, 2) AS total FROM sales
         WHERE invoice_number IN ('FC01-00000002', 'FC01-2') FOR UPDATE`,
     );
-    if (held.some((h: any) => String(h.sunat_status).toUpperCase() !== 'RECHAZADO')) { await conn.rollback(); return; }
+    if (held.some((h: any) => String(h.sunat_status).toUpperCase() !== 'RECHAZADO')) { console.log(`[fixCreditNoteFc01_2] sin cambios: FC01-2 local no está rechazada (${held.map((h: any) => h.sunat_status).join(',')})`); await conn.rollback(); return; }
     for (const h of held) {
       await conn.query(`UPDATE sales SET invoice_number = ? WHERE id = ?`, [`FC01-00000002R${h.id}`, h.id]);
     }
