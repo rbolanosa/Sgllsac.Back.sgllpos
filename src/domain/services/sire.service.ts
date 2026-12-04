@@ -19,6 +19,27 @@ export const OTHER_TYPES: Record<string, string> = { '03': 'Boleta', '07': 'Nota
 /** Las notas de crédito restan, sea cual sea el signo con que SUNAT las mande */
 export const signedTotal = (type: string, total: number) => (String(type) === '07' ? -Math.abs(total) : total);
 
+export interface PurchaseFiscal {
+  biDg: number; igvDg: number; biDgng: number; igvDgng: number; biDng: number; igvDng: number;
+  noGravado: number; isc: number; icbper: number; otros: number; total: number;
+}
+const FISCAL_KEYS: (keyof PurchaseFiscal)[] = ['biDg', 'igvDg', 'biDgng', 'igvDgng', 'biDng', 'igvDng', 'noGravado', 'isc', 'icbper', 'otros', 'total'];
+export const emptyFiscal = (): PurchaseFiscal => Object.fromEntries(FISCAL_KEYS.map((k) => [k, 0])) as any;
+
+/**
+ * Importes del Registro de Compras leídos de la línea original de la propuesta SIRE:
+ * BI e IGV por destino (gravadas, gravadas y no gravadas, no gravadas), no gravado, ISC, ICBPER, otros y total.
+ * La nota de crédito resta. Si la línea no tiene el formato esperado, devuelve null en vez de adivinar.
+ */
+export function fiscalFromRaw(raw: string | null | undefined, type: string): PurchaseFiscal | null {
+  const f = String(raw || '').split('|').map((x) => x.trim());
+  if (!/^\d{11}$/.test(f[0] || '')) return null;
+  const nums = f.slice(14, 25).map((x) => (x === '' ? 0 : Number(x)));
+  if (nums.length !== 11 || nums.some((n) => !Number.isFinite(n))) return null;
+  // Como en signedTotal: la nota de crédito resta aunque SUNAT la mande en positivo o negativo
+  return Object.fromEntries(FISCAL_KEYS.map((k, i) => [k, round2(String(type) === '07' ? -Math.abs(nums[i]) : nums[i])])) as any;
+}
+
 /**
  * Comprobante que modifica una nota, leído de la línea original de la propuesta.
  * Columnas tras moneda y tipo de cambio: fecha, tipo, serie, DAM y número del documento modificado.
@@ -136,10 +157,20 @@ export class SireService {
       .filter((e) => !sunatKeys.has(invoiceKey(e.supplierRuc, e.invoiceNumber)))
       .map((e) => ({ ruc: e.supplierRuc, supplier: e.supplierName, number: e.invoiceNumber, date: e.invoiceDate, total: Number(e.total), entryId: e.id }));
 
+    // Totales para el Registro de Compras y el crédito fiscal
+    const fiscal = emptyFiscal();
+    let unparsed = 0;
+    for (const c of sunat) {
+      const v = fiscalFromRaw(c.raw_line, c.cod_tipo_cdp);
+      if (!v) { unparsed++; continue; }
+      (Object.keys(fiscal) as (keyof PurchaseFiscal)[]).forEach((k) => { fiscal[k] = round2(fiscal[k] + v[k]); });
+    }
+
     return {
       enabled: true,
       periodo,
       sunatCount: sunat.length,
+      fiscal: { ...fiscal, unparsed },
       totals: {
         sunat: round2(sunat.reduce((s, c) => s + Number(c.mto_total || 0), 0)),
         // Neto: las notas de crédito restan

@@ -1,4 +1,4 @@
-import { invoiceKey, affectedFromRaw, signedTotal } from './sire.service';
+import { fiscalFromRaw, invoiceKey, affectedFromRaw, signedTotal } from './sire.service';
 
 describe('invoiceKey', () => {
   it('iguala el número cargado con el de SUNAT aunque tenga ceros', () => {
@@ -22,5 +22,12 @@ describe('notas y boletas de compra', () => {
     expect(affectedFromRaw(f.join('|'))).toEqual({ type: '01', number: 'F002-13542', date: '2026-11-05' });
     expect(affectedFromRaw('')).toBeNull();
     expect(affectedFromRaw(Array(40).fill('x').join('|'))).toBeNull();
+  });
+  it('lee base e IGV de compras; la nota de crédito resta', () => {
+    const line = (tipo: string) => ['10267075374', 'YO', '202611', '', '05/11/2026', '', tipo, 'F001', '', '9', '', '6', '20100', 'PROV',
+      '100.00', '18.00', '0', '0', '0', '0', '5.00', '0', '0', '0', '123.00', 'PEN'].join('|');
+    expect(fiscalFromRaw(line('01'), '01')).toMatchObject({ biDg: 100, igvDg: 18, noGravado: 5, total: 123 });
+    expect(fiscalFromRaw(line('07'), '07')).toMatchObject({ biDg: -100, igvDg: -18, total: -123 });
+    expect(fiscalFromRaw('basura', '01')).toBeNull();
   });
 });
