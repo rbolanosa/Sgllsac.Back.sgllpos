@@ -1,13 +1,11 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, ParseIntPipe, Req, ForbiddenException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UserService } from '../../domain/services/user.service';
-import { CreateUserDto, UpdateUserDto } from '../../application/dto/user.dto';
 import { UserRole } from '../../domain/entities/user.entity';
-import { Roles } from '../decorators/roles.decorator';
+import { CreateUserDto, UpdateUserDto } from '../../application/dto/user.dto';
 
 @ApiTags('Users')
 @ApiBearerAuth()
-@Roles(UserRole.ADMIN)
 @Controller('users')
 export class UserController {
   constructor(private readonly userService: UserService) {}
@@ -26,19 +24,30 @@ export class UserController {
 
   @Post()
   @ApiOperation({ summary: 'Crear un nuevo usuario' })
-  create(@Body() dto: CreateUserDto) {
+  create(@Body() dto: CreateUserDto, @Req() req: any) {
+    this.onlyAdminTouchesAdmins(req, (dto as any).role);
     return this.userService.create(dto);
   }
 
   @Put(':id')
   @ApiOperation({ summary: 'Actualizar usuario por ID' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
+  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto, @Req() req: any) {
+    this.onlyAdminTouchesAdmins(req, (dto as any).role, (await this.userService.findOne(id) as any)?.role);
     return this.userService.update(id, dto);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Desactivar usuario' })
-  remove(@Param('id', ParseIntPipe) id: number) {
+  async remove(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    this.onlyAdminTouchesAdmins(req, undefined, (await this.userService.findOne(id) as any)?.role);
     return this.userService.remove(id);
+  }
+
+  /** Con el módulo Usuarios se gestionan usuarios, pero nadie que no sea administrador crea, cambia ni quita administradores */
+  private onlyAdminTouchesAdmins(req: any, newRole?: string, currentRole?: string) {
+    if (req?.user?.role === UserRole.ADMIN) return;
+    if (newRole === UserRole.ADMIN || currentRole === UserRole.ADMIN) {
+      throw new ForbiddenException('Solo un administrador puede crear o modificar administradores');
+    }
   }
 }

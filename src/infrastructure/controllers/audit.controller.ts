@@ -2,12 +2,9 @@ import { Controller, Get, Query, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuditService } from '../../domain/services/audit.service';
 import { BackupService } from '../../domain/services/backup.service';
-import { UserRole } from '../../domain/entities/user.entity';
-import { Roles } from '../decorators/roles.decorator';
 
 @ApiTags('Historial y copias')
 @ApiBearerAuth('JWT-auth')
-@Roles(UserRole.ADMIN)
 @Controller()
 export class AuditController {
   constructor(private readonly audit: AuditService, private readonly backups: BackupService) {}

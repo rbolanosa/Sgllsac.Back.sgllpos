@@ -2,12 +2,9 @@ import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from '@
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ProfileService } from '../../domain/services/profile.service';
 import { SaveProfileDto } from '../../application/dto/profile.dto';
-import { UserRole } from '../../domain/entities/user.entity';
-import { Roles } from '../decorators/roles.decorator';
 
 @ApiTags('Perfiles')
 @ApiBearerAuth('JWT-auth')
-@Roles(UserRole.ADMIN)
 @Controller('profiles')
 export class ProfileController {
   constructor(private readonly service: ProfileService) {}

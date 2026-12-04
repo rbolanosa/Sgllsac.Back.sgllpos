@@ -49,6 +49,19 @@ describe('permisos', () => {
     expect(routes.filter((r) => !r.startsWith('GET') && can(r, 'consulta'))).toEqual(['POST sunat-docs/sales/:id/sunat-check', 'POST sunat-docs/voids/refresh']);
   });
   it('descarta permisos inventados y los que no tienen "ver"', () => {
-    expect(cleanPermissions({ users: { ver: true }, sales: { ver: false, eliminar: true }, pos: { ver: true, borrar: true } })).toEqual({ pos: { ver: true } });
+    expect(cleanPermissions({ inventado: { ver: true }, sales: { ver: false, eliminar: true }, pos: { ver: true, borrar: true } })).toEqual({ pos: { ver: true } });
+  });
+});
+
+describe('módulos de Configuración', () => {
+  const contador = cleanPermissions({ users: { ver: true, crear: true }, audit: { ver: true } });
+  it('se pueden dar por perfil', () => {
+    expect(isAllowed(ROUTE_RULES['POST users'], 'cashier', contador)).toBe(true);
+    expect(isAllowed(ROUTE_RULES['GET audit'], 'cashier', contador)).toBe(true);
+    expect(isAllowed(ROUTE_RULES['GET backup'], 'cashier', contador)).toBe(false);
+  });
+  it('el perfil Consulta no los recibe', () => {
+    expect(SYSTEM_PROFILES.consulta.permissions.users).toBeUndefined();
+    expect(SYSTEM_PROFILES.consulta.permissions.backup).toBeUndefined();
   });
 });

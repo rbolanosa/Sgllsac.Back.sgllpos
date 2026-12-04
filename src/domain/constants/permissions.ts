@@ -2,7 +2,7 @@ export type Action = 'ver' | 'crear' | 'editar' | 'eliminar';
 export type Permissions = Record<string, Partial<Record<Action, boolean>>>;
 export const ACTIONS: Action[] = ['ver', 'crear', 'editar', 'eliminar'];
 
-/** Módulos que se pueden dar a un perfil. Empresa, establecimientos, usuarios y perfiles son solo del administrador. */
+/** Módulos que se pueden dar a un perfil */
 export const MODULES: { key: string; name: string; category: string; actions: Action[] }[] = [
   { key: 'dashboard', name: 'Inicio', category: 'Principal', actions: ['ver'] },
   { key: 'caja', name: 'Caja', category: 'Principal', actions: ['ver', 'crear'] },
@@ -22,6 +22,12 @@ export const MODULES: { key: string; name: string; category: string; actions: Ac
   { key: 'sire', name: 'Compras en SUNAT', category: 'Compras', actions: ['ver', 'crear'] },
   { key: 'reports', name: 'Reportes', category: 'Administración', actions: ['ver'] },
   { key: 'whatsapp', name: 'WhatsApp', category: 'Administración', actions: ['ver', 'crear'] },
+  { key: 'settings', name: 'Empresa', category: 'Configuración', actions: ['ver', 'editar'] },
+  { key: 'establishments', name: 'Establecimientos', category: 'Configuración', actions: ['ver', 'crear'] },
+  { key: 'users', name: 'Usuarios', category: 'Configuración', actions: ['ver', 'crear', 'editar', 'eliminar'] },
+  { key: 'profiles', name: 'Perfiles', category: 'Configuración', actions: ['ver', 'crear', 'editar', 'eliminar'] },
+  { key: 'audit', name: 'Historial de acciones', category: 'Configuración', actions: ['ver'] },
+  { key: 'backup', name: 'Copia de seguridad', category: 'Configuración', actions: ['ver'] },
 ];
 
 /** Deja solo módulos y acciones conocidos; sin "ver" no hay nada más */
@@ -62,7 +68,8 @@ export const SYSTEM_PROFILES: Record<string, { name: string; description: string
   consulta: {
     name: 'Consulta',
     description: 'Solo puede ver, sin cambiar nada.',
-    permissions: Object.fromEntries(MODULES.map((m) => [m.key, { ver: true }])),
+    // Configuración no entra: ver usuarios o bajar la copia de la base no es "solo consulta"
+    permissions: Object.fromEntries(MODULES.filter((m) => m.category !== 'Configuración').map((m) => [m.key, { ver: true }])),
   },
 };
 export const DEFAULT_PROFILE: Record<string, string> = { cashier: 'cajero', viewer: 'consulta' };
@@ -128,8 +135,19 @@ export const ROUTE_RULES: Record<string, Rule> = {
   'POST suppliers': ['suppliers:crear'], 'PUT suppliers/:id': ['suppliers:editar'], 'DELETE suppliers/:id': ['suppliers:eliminar'],
   'GET whatsapp/status': ['whatsapp:ver'], 'GET whatsapp/contacts': ['whatsapp:ver'], 'POST whatsapp/send-text': ['whatsapp:crear'],
   'POST whatsapp/send-voucher/:saleId': ['pos:crear', 'comprobantes:crear', 'whatsapp:crear'],
+  'POST company-settings/sync': ['settings:editar'], 'PUT company-settings': ['settings:editar'],
+  'PUT company-settings/void-pin': ['settings:editar'], 'PUT company-settings/sunat-credentials': ['settings:editar'],
+  'POST company-settings/logo': ['settings:editar'], 'POST company-settings/register-sunat-api': ['settings:editar'],
+  'POST company-settings/certificate': ['settings:editar'],
+  'POST establishments': ['establishments:crear'], 'POST establishments/series': ['establishments:crear'],
+  'GET users': ['users:ver'], 'GET users/:id': ['users:ver'], 'POST users': ['users:crear'],
+  'PUT users/:id': ['users:editar'], 'DELETE users/:id': ['users:eliminar'],
+  'GET profiles': ['profiles:ver', 'users:ver'], 'POST profiles': ['profiles:crear'],
+  'PUT profiles/:id': ['profiles:editar'], 'DELETE profiles/:id': ['profiles:eliminar'],
+  'GET audit': ['audit:ver'], 'GET backup/status': ['backup:ver'], 'GET backup': ['backup:ver'],
 };
-export const ADMIN_ONLY = ['company-settings', 'establishments', 'users', 'profiles', 'audit', 'backup'];
+/** Ya no queda ningún módulo solo del administrador: todo se puede dar por perfil */
+export const ADMIN_ONLY: string[] = [];
 
 export function isAllowed(rule: Rule | undefined, role: string, perms: Permissions): boolean {
   if (role === 'admin' || rule === '*') return true;
