@@ -66,6 +66,13 @@ const totalsOf = (rows: { total: number; tax: number }[]): Totals => {
 
 const pct = (cur: number, prev: number) => (prev > 0 ? round2(((cur - prev) / prev) * 100) : null);
 
+/** Margen bajo el cual un producto se marca: incluye los que se venden a pérdida */
+const LOW_MARGIN = 8;
+/** Días de stock con los que se avisa reponer */
+const REORDER_DAYS = 10;
+/** Días sin ventas para considerar el stock inmovilizado */
+const IDLE_DAYS = 60;
+
 @Injectable()
 export class DashboardService {
   constructor(
@@ -179,6 +186,63 @@ export class DashboardService {
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 8);
 
+    // ── Rentabilidad por producto: ganancia, margen y los que se venden a pérdida ──
+    const productStats = curProducts.filter((p) => p.productId).map((p) => {
+      const withCost = Number(p.revenueWithCost || 0);
+      const profit = withCost > 0 ? round2(withCost - Number(p.cost || 0)) : null;
+      return {
+        productId: Number(p.productId), name: p.name, units: round2(Number(p.units || 0)), revenue: round2(Number(p.revenue || 0)),
+        profit, margin: profit != null ? round2((profit / withCost) * 100) : null,
+      };
+    });
+    const topProfit = productStats.filter((p) => p.profit != null).sort((a, b) => (b.profit as number) - (a.profit as number)).slice(0, 8);
+    const lowMargin = productStats.filter((p) => p.margin != null && p.margin < LOW_MARGIN)
+      .sort((a, b) => (a.margin as number) - (b.margin as number)).slice(0, 6);
+    const noCost = productStats.filter((p) => p.profit == null).length;
+
+    // ── Reposición: días de stock que quedan al ritmo de venta del periodo ─────
+    const days = Math.max(1, period === 'today' ? 1 : r.days);
+    const soldIds = productStats.map((p) => p.productId);
+    const stockRows: any[] = soldIds.length
+      ? await this.productRepo.query('SELECT id, stock_quantity AS stock FROM products WHERE is_active = 1 AND id IN (?)', [soldIds])
+      : [];
+    const stockById = new Map(stockRows.map((x) => [Number(x.id), Number(x.stock)]));
+    const reorder = productStats
+      .filter((p) => stockById.has(p.productId) && p.units > 0)
+      .map((p) => {
+        const stock = stockById.get(p.productId) as number;
+        const perDay = p.units / days;
+        return { productId: p.productId, name: p.name, stock: round2(stock), perDay: round2(perDay), daysLeft: stock <= 0 ? 0 : Math.floor(stock / perDay) };
+      })
+      .filter((p) => p.daysLeft <= REORDER_DAYS)
+      .sort((a, b) => a.daysLeft - b.daysLeft || b.perDay - a.perDay)
+      .slice(0, 6);
+
+    // ── Capital inmovilizado: stock sin ninguna venta en los últimos 60 días ──
+    const idleSince = new Date(Date.now() - IDLE_DAYS * DAY);
+    const idleWhere = `p.is_active = 1 AND p.stock_quantity > 0 AND NOT EXISTS (
+      SELECT 1 FROM sale_items si JOIN sales s ON s.id = si.sale_id
+      WHERE si.product_id = p.id AND s.status = 'completed' AND s.sale_date >= ?)`;
+    const [idleSum] = await this.productRepo.query(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(p.stock_quantity * p.cost_price), 0) AS value FROM products p WHERE ${idleWhere}`, [idleSince]);
+    const idleList: any[] = await this.productRepo.query(
+      `SELECT p.id, p.name, p.stock_quantity AS stock, p.stock_quantity * p.cost_price AS value FROM products p
+        WHERE ${idleWhere} ORDER BY value DESC LIMIT 6`, [idleSince]);
+
+    // ── Cuentas por cobrar: saldo pendiente y lo ya vencido ────────────────────
+    let receivables = { count: 0, pending: 0, overdue: 0, overdueCount: 0 };
+    try {
+      const [rc] = await this.saleRepo.query(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(total - paid), 0) AS pending FROM receivables WHERE status = 'PENDIENTE'`);
+      const [od] = await this.saleRepo.query(
+        `SELECT COUNT(DISTINCT r.id) AS n, COALESCE(SUM(i.amount - i.paid_amount), 0) AS overdue
+           FROM receivable_installments i JOIN receivables r ON r.id = i.receivable_id
+          WHERE r.status = 'PENDIENTE' AND i.amount > i.paid_amount AND i.due_date < ?`, [limaDay(new Date())]);
+      receivables = { count: Number(rc?.n ?? 0), pending: round2(Number(rc?.pending ?? 0)), overdue: round2(Number(od?.overdue ?? 0)), overdueCount: Number(od?.n ?? 0) };
+    } catch {
+      // Sin módulo de cuentas por cobrar todavía: se queda en cero
+    }
+
     // ── Comprobantes SUNAT de los últimos 30 días ────────────────────────────
     const sunatFrom = new Date(Date.now() - 30 * DAY);
     const sunatRaw = await this.saleRepo.createQueryBuilder('s')
@@ -236,6 +300,15 @@ export class DashboardService {
       byPayment: group('payment'),
       byDocument: group('doc'),
       topProducts,
+      topProfit,
+      lowMargin,
+      noCost,
+      reorder,
+      idle: {
+        count: Number(idleSum?.n ?? 0), value: round2(Number(idleSum?.value ?? 0)), days: IDLE_DAYS,
+        list: idleList.map((x) => ({ id: Number(x.id), name: x.name, stock: round2(Number(x.stock)), value: round2(Number(x.value)) })),
+      },
+      receivables,
       sunat,
       inventory: {
         products: Number(inv?.products ?? 0),
