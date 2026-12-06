@@ -68,6 +68,20 @@ async function ensureProductionSchema() {
       ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       connectTimeout: 10000,
     });
+    // Primero y aparte: company_settings se consulta en casi todo el sistema
+    try {
+      const [rows]: any = await conn.query(
+        `SELECT COUNT(*) AS total FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'company_settings' AND COLUMN_NAME = 'whatsapp_api_key'`,
+      );
+      if (Number(rows?.[0]?.total) === 0) {
+        await conn.query('ALTER TABLE `company_settings` ADD COLUMN `whatsapp_api_key` VARCHAR(200) NULL');
+        console.log('[ensureProductionSchema] Columna company_settings.whatsapp_api_key creada');
+      }
+    } catch (waErr: any) {
+      console.warn('[ensureWhatsappApiKey] Warning:', waErr?.message);
+    }
+
     try {
       await ensurePresentationsSchema(conn);
 
