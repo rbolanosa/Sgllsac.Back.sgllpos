@@ -155,6 +155,11 @@ export class UpdateCompanySettingsDto {
   @IsString()
   @MaxLength(300)
   whatsappApiUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  whatsappApiKey?: string;
 }
 
 export class UpdateSunatCredentialsDto {

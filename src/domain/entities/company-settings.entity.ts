@@ -139,6 +139,10 @@ export class CompanySettingsEntity {
   @Column({ name: 'whatsapp_api_url', type: 'varchar', length: 300, nullable: true, default: 'https://apiwatsapp-production.up.railway.app' })
   whatsappApiUrl: string | null;
 
+  // Secreta: la entrega el administrador de la API de WhatsApp. Nunca se devuelve al navegador.
+  @Column({ name: 'whatsapp_api_key', type: 'varchar', length: 200, nullable: true })
+  whatsappApiKey: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

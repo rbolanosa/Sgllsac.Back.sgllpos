@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Body, Param, ParseIntPipe, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  ParseIntPipe,
+  Query,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { WhatsappMultiService } from '../services/whatsapp-multi.service';
 
@@ -9,13 +17,32 @@ export class WhatsappMultiController {
   constructor(private readonly whatsappService: WhatsappMultiService) {}
 
   @Get('status')
-  @ApiOperation({ summary: 'Verificar estado de conexión de WhatsApp para la empresa' })
+  @ApiOperation({
+    summary: 'Verificar estado de conexión de WhatsApp para la empresa',
+  })
   getStatus() {
     return this.whatsappService.getStatus();
   }
 
+  @Get('qr')
+  @ApiOperation({
+    summary:
+      'Obtener el código QR para vincular WhatsApp (solo con credenciales válidas)',
+  })
+  getQr() {
+    return this.whatsappService.getQr();
+  }
+
+  @Post('logout')
+  @ApiOperation({ summary: 'Desvincular el WhatsApp de la empresa' })
+  logout() {
+    return this.whatsappService.logout();
+  }
+
   @Get('contacts')
-  @ApiOperation({ summary: 'Obtener lista de contactos desde la tabla clientes' })
+  @ApiOperation({
+    summary: 'Obtener lista de contactos desde la tabla clientes',
+  })
   getContacts() {
     return this.whatsappService.getContacts();
   }
@@ -27,7 +54,9 @@ export class WhatsappMultiController {
   }
 
   @Post('send-voucher/:saleId')
-  @ApiOperation({ summary: 'Enviar comprobante electrónico PDF por WhatsApp a un cliente' })
+  @ApiOperation({
+    summary: 'Enviar comprobante electrónico PDF por WhatsApp a un cliente',
+  })
   sendVoucher(
     @Param('saleId', ParseIntPipe) saleId: number,
     @Body() body: { phone?: string },

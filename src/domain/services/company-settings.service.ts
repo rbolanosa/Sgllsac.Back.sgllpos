@@ -18,7 +18,7 @@ import { UserRole } from '../entities/user.entity';
 const SINGLETON_ID = 1;
 
 /** Un valor vacío en estos campos significa "no cambiar": la API nunca los devuelve al formulario. */
-const WRITE_ONLY_FIELDS = ['claveSol', 'sunatApiKey', 'sunatApiSecret', 'sunatClientSecret', 'certificadoPassword'] as const;
+const WRITE_ONLY_FIELDS = ['claveSol', 'sunatApiKey', 'sunatApiSecret', 'sunatClientSecret', 'certificadoPassword', 'whatsappApiKey'] as const;
 
 @Injectable()
 export class CompanySettingsService {
@@ -42,16 +42,18 @@ export class CompanySettingsService {
   async toSafeView(settings: CompanySettingsEntity, isAdmin: boolean) {
     const {
       claveSol, sunatApiSecret, sunatClientSecret, certificadoPassword, certificadoUrl, voidPinHash,
-      sunatApiKey, sunatApiUrl, sunatClientId, usuarioSol,
+      sunatApiKey, sunatApiUrl, sunatClientId, usuarioSol, whatsappApiKey,
       ...safe
     } = settings;
 
     const hasVoidPin = !!(await this.getVoidPinHash());
-    if (!isAdmin) return { ...safe, hasVoidPin };
+    const hasWhatsappApiKey = !!whatsappApiKey;
+    if (!isAdmin) return { ...safe, hasVoidPin, hasWhatsappApiKey };
 
     return {
       ...safe,
       hasVoidPin,
+      hasWhatsappApiKey,
       hasSunatClientSecret: !!sunatClientSecret,
       sunatApiUrl,
       sunatClientId,
