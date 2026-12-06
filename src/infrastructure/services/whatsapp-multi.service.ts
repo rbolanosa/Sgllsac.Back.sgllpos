@@ -369,6 +369,179 @@ export class WhatsappMultiService {
     }
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // Bandeja de entrada, plantillas y estadísticas (intermediario con la API de
+  // WhatsApp: la API Key nunca sale al navegador)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  private async apiCall<T = any>(
+    method: 'get' | 'post' | 'put' | 'delete',
+    path: string,
+    {
+      params,
+      data,
+      timeout = 15000,
+    }: {
+      params?: Record<string, unknown>;
+      data?: unknown;
+      timeout?: number;
+    } = {},
+  ): Promise<T> {
+    const cfg = await this.getCompanyConfig();
+    const missing = this.missingConfig(cfg);
+    if (missing) throw new BadRequestException(missing);
+    try {
+      const res = await axios.request<T>({
+        method,
+        url: `${cfg.baseUrl}${path}`,
+        params,
+        data,
+        headers: {
+          ...this.headers(cfg),
+          ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        timeout,
+      });
+      return res.data;
+    } catch (error) {
+      throw new BadRequestException(
+        this.errorMessage(error, 'Error al comunicarse con la API de WhatsApp'),
+      );
+    }
+  }
+
+  /** Teléfono local (9 dígitos) → cliente de SGLLPOS, para mostrar su nombre en los chats */
+  private async customersByPhone(): Promise<
+    Map<string, { id: number; name: string }>
+  > {
+    const customers = await this.customerRepo.find({
+      select: { id: true, name: true, phone: true },
+    });
+    const map = new Map<string, { id: number; name: string }>();
+    for (const c of customers) {
+      const digits = (c.phone || '').replace(/\D/g, '');
+      if (digits.length >= 9)
+        map.set(digits.slice(-9), { id: c.id, name: c.name });
+    }
+    return map;
+  }
+
+  async getChats(search?: string) {
+    const data = await this.apiCall<{ unread: number; chats: any[] }>(
+      'get',
+      '/chats',
+      {
+        params: { search: search || '', limit: 100 },
+      },
+    );
+    const customers = await this.customersByPhone();
+    return {
+      unread: data.unread || 0,
+      chats: (data.chats || []).map((c) => {
+        const customer = c.phone
+          ? customers.get(String(c.phone).slice(-9))
+          : undefined;
+        return {
+          ...c,
+          customerId: customer?.id ?? null,
+          customerName: customer?.name ?? null,
+        };
+      }),
+    };
+  }
+
+  async getChatMessages(jid: string, before?: number) {
+    const data = await this.apiCall<any>(
+      'get',
+      `/chats/${encodeURIComponent(jid)}/messages`,
+      {
+        params: { limit: 100, ...(before ? { before } : {}) },
+      },
+    );
+    const phone = jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : null;
+    const customer = phone
+      ? (await this.customersByPhone()).get(phone.slice(-9))
+      : undefined;
+    return {
+      ...data,
+      customerId: customer?.id ?? null,
+      customerName: customer?.name ?? null,
+    };
+  }
+
+  async replyToChat(jid: string, message: string) {
+    if (!message?.trim()) throw new BadRequestException('Escribe un mensaje');
+    return this.apiCall('post', `/chats/${encodeURIComponent(jid)}/send`, {
+      data: { message },
+    });
+  }
+
+  async markChatRead(jid: string) {
+    return this.apiCall('post', `/chats/${encodeURIComponent(jid)}/read`, {
+      data: {},
+    });
+  }
+
+  /** Archivo de un mensaje (imagen, audio, documento) */
+  async getMessageMedia(
+    id: string,
+  ): Promise<{ buffer: Buffer; contentType: string; disposition: string }> {
+    const cfg = await this.getCompanyConfig();
+    const missing = this.missingConfig(cfg);
+    if (missing) throw new BadRequestException(missing);
+    try {
+      const res = await axios.get<ArrayBuffer>(
+        `${cfg.baseUrl}/messages/${encodeURIComponent(id)}/media`,
+        {
+          headers: this.headers(cfg),
+          responseType: 'arraybuffer',
+          timeout: 60000,
+        },
+      );
+      return {
+        buffer: Buffer.from(res.data),
+        contentType: String(
+          res.headers['content-type'] || 'application/octet-stream',
+        ),
+        disposition: String(res.headers['content-disposition'] || 'inline'),
+      };
+    } catch (error) {
+      const err = error as AxiosError<ArrayBuffer>;
+      let msg = 'El archivo ya no está disponible';
+      try {
+        if (err.response?.data)
+          msg =
+            JSON.parse(Buffer.from(err.response.data).toString()).error || msg;
+      } catch {
+        /* respuesta no JSON */
+      }
+      throw new BadRequestException(msg);
+    }
+  }
+
+  getTemplates() {
+    return this.apiCall('get', '/templates');
+  }
+  createTemplate(body: { name: string; body: string }) {
+    return this.apiCall('post', '/templates', {
+      data: { name: body?.name, body: body?.body },
+    });
+  }
+  updateTemplate(id: string, body: { name: string; body: string }) {
+    return this.apiCall('put', `/templates/${encodeURIComponent(id)}`, {
+      data: { name: body?.name, body: body?.body },
+    });
+  }
+  deleteTemplate(id: string) {
+    return this.apiCall('delete', `/templates/${encodeURIComponent(id)}`);
+  }
+
+  getStats(days = 30) {
+    return this.apiCall('get', '/stats', {
+      params: { days: Math.min(Math.max(Number(days) || 30, 1), 365) },
+    });
+  }
+
   /**
    * Get contacts list from local customer table
    */
