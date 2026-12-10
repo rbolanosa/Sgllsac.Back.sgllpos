@@ -143,6 +143,14 @@ export class CompanySettingsEntity {
   @Column({ name: 'whatsapp_api_key', type: 'varchar', length: 200, nullable: true })
   whatsappApiKey: string | null;
 
+  // ── API de consulta DNI/RUC ──────────────────────────────────────────────
+  @Column({ name: 'doc_lookup_api_url', type: 'varchar', length: 300, nullable: true })
+  docLookupApiUrl: string | null;
+
+  // Cifrada (AES-256-GCM). No se lee por defecto ni se devuelve al navegador.
+  @Column({ name: 'doc_lookup_api_key', type: 'varchar', length: 500, nullable: true, select: false })
+  docLookupApiKey: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

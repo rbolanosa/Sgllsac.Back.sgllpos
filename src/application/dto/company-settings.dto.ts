@@ -190,3 +190,16 @@ export class SetVoidPinDto {
   @MaxLength(20)
   pin: string;
 }
+
+/** API de consulta DNI/RUC. apiKey vacía = no cambiar; apiUrl vacía = URL por defecto. */
+export class DocLookupConfigDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(220)
+  apiKey?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  apiUrl?: string;
+}

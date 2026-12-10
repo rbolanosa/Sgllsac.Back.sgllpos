@@ -6,6 +6,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CustomerEntity } from '../../domain/entities/customer.entity';
+import { DocLookupService } from '../../domain/services/doc-lookup.service';
 import { CreateCustomerDto, UpdateCustomerDto } from '../../application/dtos/customer.dto';
 
 @ApiTags('Customers')
@@ -15,6 +16,7 @@ export class CustomerController {
   constructor(
     @InjectRepository(CustomerEntity)
     private readonly customerRepo: Repository<CustomerEntity>,
+    private readonly docLookup: DocLookupService,
   ) { }
 
   @Get()
@@ -50,6 +52,23 @@ export class CustomerController {
     const existing = await this.customerRepo.findOne({ where: { nit: clean } });
     if (existing) {
       return { source: 'db', data: existing };
+    }
+
+    // 2. API propia de consulta DNI/RUC (si la empresa configuró su key)
+    if (/^\d{8}$|^\d{11}$/.test(clean) && await this.docLookup.isConfigured()) {
+      try {
+        const r = await this.docLookup.lookup(clean);
+        return {
+          source: 'api',
+          data: {
+            nit: r.numero, name: r.nombre, address: r.direccion,
+            estado: r.estado, condicion: r.condicion, advertencia: r.advertencia,
+          },
+        };
+      } catch (e: any) {
+        if (e?.getStatus?.() === 404) return { source: 'not_found', data: null };
+        return { source: 'error', data: null, message: e?.response?.message || e?.message };
+      }
     }
 
     const token = process.env.APISPERU_TOKEN || '';

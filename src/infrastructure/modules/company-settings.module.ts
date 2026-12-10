@@ -4,6 +4,8 @@ import { HttpModule } from '@nestjs/axios';
 import { CompanySettingsEntity } from '../../domain/entities/company-settings.entity';
 import { CompanySettingsService } from '../../domain/services/company-settings.service';
 import { CompanySettingsController } from '../controllers/company-settings.controller';
+import { DocLookupService } from '../../domain/services/doc-lookup.service';
+import { DocLookupController } from '../controllers/doc-lookup.controller';
 import { FacturacionAdapter } from '../adapters/facturacion.adapter';
 
 @Module({
@@ -11,8 +13,8 @@ import { FacturacionAdapter } from '../adapters/facturacion.adapter';
     TypeOrmModule.forFeature([CompanySettingsEntity]),
     HttpModule,
   ],
-  controllers: [CompanySettingsController],
-  providers: [CompanySettingsService, FacturacionAdapter],
-  exports: [CompanySettingsService, FacturacionAdapter],
+  controllers: [CompanySettingsController, DocLookupController],
+  providers: [CompanySettingsService, FacturacionAdapter, DocLookupService],
+  exports: [CompanySettingsService, FacturacionAdapter, DocLookupService],
 })
 export class CompanySettingsModule {}

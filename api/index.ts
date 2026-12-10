@@ -9,6 +9,7 @@ import { ensureStockEntriesSchema } from '../src/infrastructure/database/ensure-
 import { ensureQuotesSchema } from '../src/infrastructure/database/ensure-quotes-schema';
 import { ensureProfilesSchema } from '../src/infrastructure/database/ensure-profiles-schema';
 import { ensureAuditSchema } from '../src/infrastructure/database/ensure-audit-schema';
+import { ensureDocLookupSchema } from '../src/infrastructure/database/ensure-doc-lookup-schema';
 import { ensureReceivablesSchema } from '../src/infrastructure/database/ensure-receivables-schema';
 let cachedServer: any;
 
@@ -170,6 +171,11 @@ async function ensureProductionSchema() {
         await ensureAuditSchema(conn);
       } catch (auErr: any) {
         console.warn('[ensureAuditSchema] Warning:', auErr?.message);
+      }
+      try {
+        await ensureDocLookupSchema(conn);
+      } catch (dlErr: any) {
+        console.warn('[ensureDocLookupSchema] Warning:', dlErr?.message);
       }
       try {
         await ensureReceivablesSchema(conn);
